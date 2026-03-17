@@ -1,0 +1,8 @@
+[general]
+name=GeoR Cemetery Manager
+qgisMinimumVersion=3.4
+description=Manage cemetery data
+version=1.0.0
+author=Cemetery Data Management
+icon=icon.svg
+experimental=True
