@@ -35,8 +35,10 @@ from typing import Optional, Any
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtWidgets import (
     QWidget, QVBoxLayout, QToolBar, QLabel,
-    QPushButton, QMenu, QFileDialog, QMessageBox, QDockWidget
+    QPushButton, QMenu, QFileDialog, QMessageBox, QDockWidget,
+    QAction
 )
+from qgis.PyQt.QtGui import QIcon, QPixmap
 
 plugin_dir = os.path.dirname(__file__)
 if plugin_dir not in sys.path:
@@ -47,8 +49,16 @@ from services.search_service import SearchService
 from services.import_service import ImportService
 from services.report_service import ReportService
 
-from ui.tabs import DataEntryTab, SearchTab, ReportsTab, ImportTab
+from ui.tabs import SearchTab, ReportsTab, ImportTab
 from ui.widgets.hierarchy_selector import HierarchySelector
+from ui.dialogs.cemetery_form import CemeteryFormDialog
+from ui.dialogs.section_form import SectionFormDialog
+from ui.dialogs.block_form import BlockFormDialog
+from ui.dialogs.lot_form import LotFormDialog
+from ui.dialogs.gravesite_form import GravesiteFormDialog
+from ui.dialogs.owner_form import OwnerFormDialog
+from ui.dialogs.burial_form import BurialFormDialog
+from utils.digitize_tool import make_digitize_tool
 
 
 class CemeteryDockWidgetImpl(QWidget):
@@ -96,12 +106,14 @@ class CemeteryDockWidgetImpl(QWidget):
     
     def _create_toolbar(self) -> QToolBar:
         """
-        Create top toolbar with menu button and status label.
+        Create top toolbar with menu button, entity actions, and status label.
         
         Returns:
             QToolBar widget
         """
         toolbar = QToolBar()
+        toolbar.setMovable(False)
+        toolbar.setToolButtonStyle(Qt.ToolButtonIconOnly)
         
         btn_menu = QPushButton("☰")
         btn_menu.setMaximumWidth(30)
@@ -112,10 +124,138 @@ class CemeteryDockWidgetImpl(QWidget):
         btn_menu.setMenu(menu)
         
         toolbar.addWidget(btn_menu)
+        
+        self._add_toolbar_actions(toolbar)
+        
+        toolbar.addSeparator()
+        
         self.lbl_status = QLabel("No database loaded")
         toolbar.addWidget(self.lbl_status)
         
         return toolbar
+    
+    def _add_toolbar_actions(self, toolbar: QToolBar) -> None:
+        """Add action buttons for entity creation to the toolbar."""
+        
+        from qgis.PyQt.QtGui import QColor
+        
+        def create_icon(color_hex, text):
+            pix = QPixmap(24, 24)
+            pix.fill(QColor(color_hex))
+            return pix
+        
+        def make_action(icon_pixmap, tip):
+            action = QAction(QIcon(icon_pixmap), "", self)
+            action.setToolTip(tip)
+            return action
+        
+        action_cemetery = make_action(create_icon("#4CAF50", "+"), "Add Cemetery")
+        action_cemetery.triggered.connect(self._add_cemetery)
+        toolbar.addAction(action_cemetery)
+        
+        action_section = make_action(create_icon("#2196F3", "="), "Add Section")
+        action_section.triggered.connect(self._add_section)
+        toolbar.addAction(action_section)
+        
+        action_block = make_action(create_icon("#FF9800", "#"), "Add Block")
+        action_block.triggered.connect(self._add_block)
+        toolbar.addAction(action_block)
+        
+        action_lot = make_action(create_icon("#9C27B0", "L"), "Add Lot")
+        action_lot.triggered.connect(self._add_lot)
+        toolbar.addAction(action_lot)
+        
+        action_gravesite = make_action(create_icon("#F44336", "G"), "Add Gravesite")
+        action_gravesite.triggered.connect(self._add_gravesite)
+        toolbar.addAction(action_gravesite)
+        
+        toolbar.addSeparator()
+        
+        action_owner = make_action(create_icon("#00BCD4", "O"), "Add Owner")
+        action_owner.triggered.connect(self._add_owner)
+        toolbar.addAction(action_owner)
+        
+        action_burial = make_action(create_icon("#795548", "B"), "Add Burial")
+        action_burial.triggered.connect(self._add_burial)
+        toolbar.addAction(action_burial)
+        
+        toolbar.addSeparator()
+        
+        action_digitize = make_action(create_icon("#607D8B", "::"), "Digitize Gravesite")
+        action_digitize.triggered.connect(self._digitize_gravesite)
+        toolbar.addAction(action_digitize)
+    
+    def _add_cemetery(self) -> None:
+        """Open cemetery form dialog."""
+        layer = self.layer_service.get_layer('Cemeteries')
+        dialog = CemeteryFormDialog(self.iface, layer=layer)
+        dialog.exec_()
+    
+    def _add_section(self) -> None:
+        """Open section form dialog."""
+        layer = self.layer_service.get_layer('Sections')
+        dialog = SectionFormDialog(self.iface, layer=layer)
+        dialog.exec_()
+    
+    def _add_block(self) -> None:
+        """Open block form dialog."""
+        layer = self.layer_service.get_layer('Blocks')
+        dialog = BlockFormDialog(self.iface, layer=layer)
+        dialog.exec_()
+    
+    def _add_lot(self) -> None:
+        """Open lot form dialog."""
+        layer = self.layer_service.get_layer('Lots')
+        dialog = LotFormDialog(self.iface, layer=layer)
+        dialog.exec_()
+    
+    def _add_gravesite(self) -> None:
+        """Open gravesite form dialog."""
+        layer = self.layer_service.get_layer('Gravesites')
+        dialog = GravesiteFormDialog(self.iface, layer=layer)
+        dialog.exec_()
+    
+    def _add_owner(self) -> None:
+        """Open owner form dialog."""
+        layer = self.layer_service.get_layer('Owners')
+        dialog = OwnerFormDialog(self.iface, layer=layer)
+        dialog.exec_()
+    
+    def _add_burial(self) -> None:
+        """Open burial form dialog."""
+        layer = self.layer_service.get_layer('Burials')
+        dialog = BurialFormDialog(self.iface, layer=layer)
+        dialog.exec_()
+    
+    def _digitize_gravesite(self) -> None:
+        """Activate gravesite digitize tool on map canvas."""
+        if not self.iface:
+            QMessageBox.warning(self, "No Interface", "QGIS interface not available")
+            return
+        
+        gravesites_layer = self.layer_service.get_layer('Gravesites')
+        if not gravesites_layer:
+            QMessageBox.warning(
+                self, "No Layer",
+                "No Gravesites layer loaded. Please load a database first."
+            )
+            return
+        
+        try:
+            canvas = self.iface.mapCanvas()
+            tool = make_digitize_tool(canvas, self)
+            tool.set_layer(gravesites_layer)
+            
+            lot_id = self.hierarchy_selector.get_selected_lot()
+            if lot_id:
+                tool.set_current_lot(lot_id)
+            
+            canvas.setMapTool(tool)
+        except Exception as e:
+            QMessageBox.critical(
+                self, "Error",
+                f"Failed to activate digitize tool: {str(e)}"
+            )
     
     def _create_tabs(self) -> QWidget:
         """
@@ -127,10 +267,6 @@ class CemeteryDockWidgetImpl(QWidget):
         from qgis.PyQt.QtWidgets import QTabWidget
         
         self.tabs = QTabWidget()
-        
-        self.data_entry_tab = DataEntryTab()
-        self.data_entry_tab.set_layer_service(self.layer_service)
-        self.tabs.addTab(self.data_entry_tab, "Data Entry")
         
         self.search_tab = SearchTab()
         self.search_tab.set_services(self.layer_service, self.search_service)
@@ -208,6 +344,7 @@ class CemeteryDockWidget(QDockWidget):
         """Initialize the dock widget."""
         super().__init__(title, parent)
         self.setObjectName("CemeteryManagerDock")
+        self.setFeatures(QDockWidget.DockWidgetClosable | QDockWidget.DockWidgetMovable | QDockWidget.DockWidgetFloatable | QDockWidget.DockWidgetVerticalTitleBar)
         
         self._content = CemeteryDockWidgetImpl()
         self.setWidget(self._content)
